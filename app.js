@@ -25,6 +25,7 @@
     custom: store.get("custom", []),
     eaten: store.get("eaten", []),
     radius: RADII.includes(savedRadius) ? savedRadius : 1000,
+    bars: store.get("bars", false) === true, // 술집 포함 (기본 꺼짐)
   };
   const savePrefs = () => { store.set("likes", [...P.likes]); store.set("nopes", [...P.nopes]); };
 
@@ -229,24 +230,14 @@
     const { lat, lng } = S.loc, radius = P.radius, kw = menu.q || menu.name, now = Date.now();
     for (let i = cache.length - 1; i >= 0; i--) if (now - cache[i].at > CACHE_MS) cache.splice(i, 1);
     const hit = cache.find(c => c.kw === kw && c.radius === radius && meters(c.lat, c.lng, lat, lng) <= CACHE_M);
-    if (hit) return hit.p;
+    if (hit) return hit.p.then(shapePlaces);
     const p = loadKakao().then(k => new Promise((res, rej) => {
       const St = k.maps.services.Status;
       const timer = setTimeout(() => rej(Object.assign(new Error("search"), { kind: "search" })), 10000);
       new k.maps.services.Places().keywordSearch(kw, (data, status, pg) => {
         clearTimeout(timer);
-        if (status === St.OK) {
-          // 카카오는 영업시간을 주지 않는다. 저녁 장사가 대부분인 술집 업종을 빼서 점심 식당만 남긴다.
-          const raw = pg && pg.totalCount ? pg.totalCount : data.length;
-          const places = data.filter(p => !LUNCH_SKIP.test(p.category_name || ""));
-          // 식당 수는 첫 15곳에서 술집 비율만큼 덜어낸 어림값
-          const total = raw <= data.length ? places.length : Math.round(raw * places.length / data.length);
-          // 정확도순 1위 = 카카오맵에서 검색하면 맨 위에 나오는 집. 나머지는 가까운 순으로 보여 준다.
-          const pick = places[0] || null;
-          const rest = places.slice(1).sort((a, b) => (+a.distance || 0) - (+b.distance || 0));
-          res({ total, places: pick ? [pick, ...rest] : [], pick, capped: raw >= 45 });
-        }
-        else if (status === St.ZERO_RESULT) res({ total: 0, places: [] });
+        if (status === St.OK) res({ raw: pg && pg.totalCount ? pg.totalCount : data.length, data });
+        else if (status === St.ZERO_RESULT) res({ raw: 0, data: [] });
         else rej(Object.assign(new Error("search"), { kind: "search" }));
       }, {
         location: new k.maps.LatLng(lat, lng), radius, sort: k.maps.services.SortBy.ACCURACY,
@@ -256,7 +247,19 @@
     const entry = { lat, lng, radius, kw, at: now, p };
     cache.push(entry);
     p.catch(() => { const i = cache.indexOf(entry); if (i >= 0) cache.splice(i, 1); });
-    return p;
+    return p.then(shapePlaces);
+  }
+
+  // 카카오 원본 결과를 지금 설정(술집 포함 여부)에 맞게 다듬는다. 원본은 캐시에 그대로 두어 스위치를 바꿔도 다시 검색하지 않는다.
+  function shapePlaces({ raw, data }) {
+    // 카카오는 영업시간을 주지 않는다. 기본은 저녁 장사가 대부분인 술집 업종을 빼서 점심 식당만 남긴다.
+    const places = P.bars ? data : data.filter(p => !LUNCH_SKIP.test(p.category_name || ""));
+    // 식당 수는 첫 15곳에서 술집 비율만큼 덜어낸 어림값
+    const total = raw <= data.length ? places.length : Math.round(raw * places.length / Math.max(data.length, 1));
+    // 정확도순 1위 = 카카오맵에서 검색하면 맨 위에 나오는 집. 나머지는 가까운 순으로 보여 준다.
+    const pick = places[0] || null;
+    const rest = places.slice(1).sort((a, b) => (+a.distance || 0) - (+b.distance || 0));
+    return { total, places: pick ? [pick, ...rest] : [], pick, capped: raw >= 45 };
   }
 
   function kakaoFail(e) {
@@ -642,7 +645,7 @@
           P.radius < 3000 ? h("a", { href: "#settings" }, "반경을 넓혀보세요") : "");
         return;
       }
-      sum.textContent = `반경 ${radiusLabel(P.radius)} 안 ${countLabel(r.total, r.capped)} · 술집 제외` + (r.places.length > 1 ? " · 추천 1위 다음은 가까운 순" : "");
+      sum.textContent = `반경 ${radiusLabel(P.radius)} 안 ${countLabel(r.total, r.capped)}${P.bars ? "" : " · 술집 제외"}` + (r.places.length > 1 ? " · 추천 1위 다음은 가까운 순" : "");
       r.places.forEach((p, i) => list.append(placeEl(p, i)));
       $("#menuPickBtn").hidden = r.places.length < 2;
       showMap(r.places);
@@ -791,9 +794,19 @@
       onclick: () => setRadius(r),
     }, radiusLabel(r))));
     updateLocLabel();
+    $("#barsSwitch").setAttribute("aria-checked", String(P.bars));
+    $("#barsState").textContent = P.bars ? "켜짐: 호프·이자카야 같은 술집도 추천에 나와요." : "꺼짐: 저녁 장사가 많은 술집은 빼고 보여 드려요.";
     const key = ((window.APP_CONFIG || {}).KAKAO_JS_KEY || "");
     $("#keyState").textContent = !key || key.includes("여기에") ? "카카오 키: 아직 설정 안 됨 (config.js)" : "카카오 키: 설정됨";
   }
+  function setBars(on) {
+    P.bars = on;
+    store.set("bars", on);
+    renderSettings();
+    toast(on ? "술집도 같이 보여 드릴게요 🍺" : "술집은 빼고 보여 드릴게요");
+    if (S.loc) recommend({ keep: S.recs.map(x => x.menu.name) }); // 받아 둔 결과를 다시 써서 추가 검색 없음
+  }
+
   function setRadius(r) {
     if (r === P.radius) return;
     P.radius = r;
@@ -835,6 +848,7 @@
   });
   $("#pickBtn").addEventListener("click", spin);
   $("#placePickBtn").addEventListener("click", () => placeSpin());
+  $("#barsSwitch").addEventListener("click", () => setBars(!P.bars));
   $("#menuPickBtn").addEventListener("click", () => placeSpin(findMenu(curMenu)));
   $("#sheetAgain").addEventListener("click", () => { if (sheetAgain === spin) closeSheet(); sheetAgain(); });
   $("#sheetClose").addEventListener("click", closeSheet);

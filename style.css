@@ -336,6 +336,20 @@ fieldset { border: 0; margin: 0; padding: 0; }
 }
 .seg button[aria-checked="true"] { background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: var(--accent-text); box-shadow: var(--shadow-lg); }
 
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.switch-row .card-title { margin: 0; }
+.switch {
+  flex: none; position: relative; width: 4rem; height: 2.25rem; margin: .375rem 0;
+  border-radius: 999px; border: 0; background: #D9C7C1; cursor: pointer; transition: background .15s;
+}
+.switch::before { content: ""; position: absolute; inset: -.375rem 0; } /* 터치 영역 48px */
+.switch span {
+  position: absolute; top: .25rem; left: .25rem; width: 1.75rem; height: 1.75rem; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: transform .15s;
+}
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"] span { transform: translateX(1.75rem); }
+
 /* ---------- 탭바 ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
