@@ -6,7 +6,7 @@
   const $ = s => document.querySelector(s);
   const CONDS = window.WEATHER_CONDS;
   const COND = Object.fromEntries(CONDS.map(c => [c.id, c]));
-  const RADII = [500, 1000, 2000, 3000];
+  const R_MIN = 200, R_MAX = 3000, R_STEP = 200; // 검색 반경 슬라이더 (200m 단위)
   const MAX_RECS = 5;
   const MAX_SEARCH = 10;          // 추천 한 번에 식당 수 확인은 최대 10회
   const CACHE_MS = 10 * 60 * 1000; // 같은 검색은 10분간 재사용
@@ -24,7 +24,8 @@
     nopes: new Set(store.get("nopes", [])),
     custom: store.get("custom", []),
     eaten: store.get("eaten", []),
-    radius: RADII.includes(savedRadius) ? savedRadius : 1000,
+    // 예전 버전의 500m 같은 값은 한 칸 가까운 쪽(400m)으로 맞춘다
+    radius: Number.isFinite(savedRadius) ? Math.min(R_MAX, Math.max(R_MIN, Math.floor(savedRadius / R_STEP) * R_STEP)) : 1000,
     bars: store.get("bars", false) === true, // 술집 포함 (기본 꺼짐)
   };
   const savePrefs = () => { store.set("likes", [...P.likes]); store.set("nopes", [...P.nopes]); };
@@ -789,10 +790,8 @@
 
   // ---------- 설정 ----------
   function renderSettings() {
-    $("#radiusChips").replaceChildren(...RADII.map(r => h("button", {
-      type: "button", role: "radio", "aria-checked": String(r === P.radius),
-      onclick: () => setRadius(r),
-    }, radiusLabel(r))));
+    $("#radiusInput").value = P.radius;
+    showRadius(P.radius);
     updateLocLabel();
     $("#barsSwitch").setAttribute("aria-checked", String(P.bars));
     $("#barsState").textContent = P.bars ? "켜짐: 호프·이자카야 같은 술집도 추천에 나와요." : "꺼짐: 저녁 장사가 많은 술집은 빼고 보여 드려요.";
@@ -805,6 +804,15 @@
     renderSettings();
     toast(on ? "술집도 같이 보여 드릴게요 🍺" : "술집은 빼고 보여 드릴게요");
     if (S.loc) recommend({ keep: S.recs.map(x => x.menu.name) }); // 받아 둔 결과를 다시 써서 추가 검색 없음
+  }
+
+  // 걸음은 분당 약 80m로 어림 (직선거리라 실제로는 조금 더 걸릴 수 있다)
+  const walkMin = r => Math.max(1, Math.round(r / 80));
+  function showRadius(r) {
+    $("#radiusValue").textContent = radiusLabel(r);
+    $("#radiusWalk").textContent = `걸어서 약 ${walkMin(r)}분`;
+    $("#radiusInput").setAttribute("aria-valuetext", `${radiusLabel(r)}, 걸어서 약 ${walkMin(r)}분`);
+    $("#radiusInput").style.setProperty("--fill", ((r - R_MIN) / (R_MAX - R_MIN) * 100) + "%");
   }
 
   function setRadius(r) {
@@ -849,6 +857,9 @@
   $("#pickBtn").addEventListener("click", spin);
   $("#placePickBtn").addEventListener("click", () => placeSpin());
   $("#barsSwitch").addEventListener("click", () => setBars(!P.bars));
+  // 끄는 동안은 숫자만 바꾸고, 손을 떼면 그때 다시 검색한다 (검색 횟수 절약)
+  $("#radiusInput").addEventListener("input", e => showRadius(+e.target.value));
+  $("#radiusInput").addEventListener("change", e => setRadius(+e.target.value));
   $("#menuPickBtn").addEventListener("click", () => placeSpin(findMenu(curMenu)));
   $("#sheetAgain").addEventListener("click", () => { if (sheetAgain === spin) closeSheet(); sheetAgain(); });
   $("#sheetClose").addEventListener("click", closeSheet);

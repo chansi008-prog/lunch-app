@@ -110,8 +110,10 @@
     <header class="page-head"><h1 id="setTitle">설정</h1></header>
     <div class="card">
       <h2 class="card-title">식당 검색 반경</h2>
-      <div id="radiusChips" class="seg" role="radiogroup" aria-label="검색 반경"></div>
-      <p class="hint">반경을 바꾸면 추천 메뉴의 식당 수를 다시 확인해요.</p>
+      <p class="radius-now"><b id="radiusValue">1km</b> <span id="radiusWalk"></span></p>
+      <input id="radiusInput" class="range" type="range" min="200" max="3000" step="200" value="1000" aria-label="식당 검색 반경">
+      <div class="range-ends" aria-hidden="true"><span>200m</span><span>1km</span><span>2km</span><span>3km</span></div>
+      <p class="hint">200m 단위로 정할 수 있어요. 손을 떼면 추천 메뉴의 식당 수를 다시 확인해요.</p>
     </div>
     <div class="card">
       <h2 class="card-title">위치</h2>
